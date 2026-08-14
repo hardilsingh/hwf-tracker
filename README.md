@@ -5,22 +5,19 @@ Engineering tracker for the **Happy Workforce hiring platform — database found
 > **Tracking only — no application code.** Code lives in
 > [`thescopematters/fork_rrapis`](https://github.com/thescopematters).
 
-## 🚦 Delivery status — MERGED & READY TO DEPLOY
+## 🚦 Delivery status — MERGED, ALL-IN-ONE, READY TO DEPLOY
 
-**Milestone 1 (board normalization P0–P5)** and **Milestone 5 (database performance)** are **code-complete, verified, and merged.**
+**Everything is in one branch: `hiring-improvements`** — board normalization P0–**P5**, the performance sweep (M5), the EAV index, and the security fix. A single deploy runs the whole migration automatically.
 
 | | |
 |---|---|
-| ✅ **Deploy this now** | branch **`hiring-improvements`** (PRs #34 board + #35 perf merged in) |
-| ⏳ **Deploy after it bakes** | PR **#36** — drops the legacy table (the only irreversible step) |
-| 🛟 **Rollback lever** | `BOARD_READ_SOURCE=legacy` (works until #36 is merged) |
+| ✅ **Deploy** | branch **`hiring-improvements`** (PRs #34 board · #35 perf · #36 P5 all merged) |
+| ⚙️ **On boot** | `migrate` backfills your board data into the typed tables **then drops `company_view_groups`** (0015 backfill runs before the 0018 drop → **no data loss**); `bootstrap` rebuilds membership |
+| 🧪 **Verified** | fresh old-schema import → migrate+bootstrap → table dropped, `boards=15 groups=26 members=638`, reconcile clean, board renders identically |
+| ⚠️ **One-way** | the drop is on the first deploy; no `BOARD_READ_SOURCE=legacy` rollback afterwards. Tag the release first. |
 
-**Deploy sequence:**
-1. Merge `hiring-improvements` → production. Migrations create/backfill the typed tables; `bootstrap` rebuilds membership + rules; the board reads the new tables with fast `GROUP BY` counts by default, while **dual-write keeps `company_view_groups` current** for instant rollback.
-2. Let it **bake** — verify `python manage.py board_reconcile_membership` shows no drift on the new read path.
-3. **Then** merge PR **#36** to drop `company_view_groups`.
+**Deploy = merge `hiring-improvements` → production. That's it — no manual DB steps.**
 
-Verified: 227+ tests green; board confirmed end-to-end in the browser; migrations reversible; snapshot invariant identical at every phase.
 
 ## What shipped
 
