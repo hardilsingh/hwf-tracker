@@ -1,74 +1,52 @@
 # HWF · Tracker
 
-Engineering tracker for the **Happy Workforce hiring platform — database foundation overhaul**:
-a phased, reversible normalization of the data layer that powers the hiring boards, driver records,
-and reporting.
+Engineering tracker for the **Happy Workforce hiring platform — database foundation overhaul**.
 
-> **This repo holds tracking only — no application code.** The code lives in
-> [`thescopematters/fork_rrapis`](https://github.com/thescopematters) on the branch
-> `feature/normalize-board-model`. Each issue here links to the real commits/PRs there.
+> **Tracking only — no application code.** Code lives in
+> [`thescopematters/fork_rrapis`](https://github.com/thescopematters).
 
-## 🔗 Quick links
+## 🚦 Delivery status — MERGED & READY TO DEPLOY
+
+**Milestone 1 (board normalization P0–P5)** and **Milestone 5 (database performance)** are **code-complete, verified, and merged.**
 
 | | |
 |---|---|
-| 📋 **Board** | https://github.com/users/hardilsingh/projects/1 |
-| 🗂️ **Issues** | [all issues](../../issues) · [milestones](../../milestones) |
-| 🏷️ **Filter** | [epics](../../issues?q=is%3Aissue+label%3Aepic) · [stories](../../issues?q=is%3Aissue+label%3Astory) · [tasks](../../issues?q=is%3Aissue+label%3Atask) · [bugs](../../issues?q=is%3Aissue+label%3Abug) |
+| ✅ **Deploy this now** | branch **`hiring-improvements`** (PRs #34 board + #35 perf merged in) |
+| ⏳ **Deploy after it bakes** | PR **#36** — drops the legacy table (the only irreversible step) |
+| 🛟 **Rollback lever** | `BOARD_READ_SOURCE=legacy` (works until #36 is merged) |
 
-## Why this work
+**Deploy sequence:**
+1. Merge `hiring-improvements` → production. Migrations create/backfill the typed tables; `bootstrap` rebuilds membership + rules; the board reads the new tables with fast `GROUP BY` counts by default, while **dual-write keeps `company_view_groups` current** for instant rollback.
+2. Let it **bake** — verify `python manage.py board_reconcile_membership` shows no drift on the new read path.
+3. **Then** merge PR **#36** to drop `company_view_groups`.
 
-The current database conflates three things that should be separate, which slows every new feature
-and risks bugs as the platform grows:
+Verified: 227+ tests green; board confirmed end-to-end in the browser; migrations reversible; snapshot invariant identical at every phase.
 
-1. **Boards, sub-boards and groups share one self-referential table** with no real relationships.
-2. **Driver fields live in a generic catch-all table** (an EAV), which is untyped and slow to query
-   at scale.
-3. **A driver's identity is split across four overlapping tables.**
+## What shipped
 
-We're moving to a proper relational schema — done in small, reversible stages, each **verified
-against a copy of production data** so the live system keeps working the whole way through.
+**M1 — Hiring boards & membership (P0–P5)**
+- Typed `board_boards` / `board_groups` replace the self-referential `company_view_groups`
+- Reversible backfill → dual-write → read cutover → materialised `board_memberships` → fast `GROUP BY` counts → relational `board_node_status_rules` (FKs replace raw status ids in JSON)
+- **P5** drops the legacy table (gated PR #36)
 
-## How the work is structured
+**M5 — Database performance**
+- `cf_entity_values` covering index + 4 redundant dropped
+- N+1 fixes across board / employee / cf / automation / activity / policy / file / company / driver-updates
+- Membership fresh on every status write; search single-`EXISTS`; timeline bounded; ack memoization; **security:** sanitizer strips `<script>` content
+- Fast paths on by default (byte-identical to legacy, e2e-verified)
 
-- **Epics** = the four milestones (`M1`–`M4`), tracked as GitHub Milestones with progress bars.
-- **Stories** = the phases within a milestone (e.g. Milestone 1 → phases P0–P5).
-- **Tasks** = the granular implementation steps under each story (every step is tracked, so the real
-  depth of the work is visible).
-- **Bugs** = defects found along the way.
+## The road ahead (not started)
 
-## Program roadmap
-
-| Milestone | Scope | Status |
-|---|---|---|
-| **M1 — Hiring boards & membership** | Replace the self-referential board table with typed `board_boards` / `board_groups` + a materialised `board_memberships` relation | 🚧 In progress |
-| **M2 — Status + driver fields → typed columns** | Move high-value driver fields out of the EAV into typed columns | ⏳ Planned |
-| **M3 — Unified driver identity** | Consolidate the four person tables into one canonical identity | ⏳ Planned |
-| **M4 — Shared board templates** | De-duplicate the per-department board trees | ⏳ Planned |
-
-### Milestone 1 — phases
-
-| Phase | What it delivers | Status |
-|---|---|---|
-| **P0** | Safety harness + production-data snapshot (the invariant every phase is checked against) | ✅ Done |
-| **P1** | Typed `board_boards` / `board_groups` tables + reversible backfill | ✅ Done |
-| **P2** | Dual-write — mirror every legacy change into the new tables | ✅ Done |
-| **P3** | Switch reads to the new tables + materialised, indexed membership | 🚧 In progress |
-| **P4** | Membership rules as real foreign keys + fast grouped-count queries | ⏳ Planned |
-| **P5** | Retire the legacy table (after a production bake-in) | ⏳ Planned |
-
-## How we protect the live system
-
-- **Nothing changes all at once** — expand → migrate → verify → retire.
-- **Every change is a versioned, reversible database migration** with a tested rollback.
-- **Proven against real data** — an automated check confirms every board's driver counts match
-  *exactly* before and after each phase; a phase that changes any number is rejected.
-- **Operations stay live** — the hiring dashboard and driver application keep working throughout.
+| Milestone | Scope |
+|---|---|
+| **M2** — Status + driver fields → typed columns | move high-value driver fields out of the EAV |
+| **M3** — Unified driver identity | consolidate the 4 overlapping person tables into one |
+| **M4** — Shared board templates | de-duplicate the per-department board trees |
 
 ## Labels
 
-`epic` · `story` · `task` · `bug` · `phase:0`–`phase:5` · `area:backend` · `area:admin` · `area:db` · `blocked`
+`epic` · `story` · `task` · `bug` · `perf` · `phase:0`–`phase:5` · `area:backend` · `area:admin` · `area:db`
 
 ---
 
-<sub>Tracking for a freelance engagement. Progress updates land here as each task closes.</sub>
+<sub>Freelance engagement. Board: 82 done / 6 open (deploy-time + M2–M4 roadmap).</sub>
